@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="hr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Generator HR IBAN-a</title>
+  <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; padding: 24px; max-width: 780px; margin: auto; }
+    h1 { margin-bottom: 6px; }
+    .card { border: 1px solid #e0e0e0; padding: 16px; border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,0.04); margin-bottom: 12px; }
+    label { display:block; margin: 6px 0; }
+    input[type="text"] { padding: 8px 10px; width: 100%; box-sizing: border-box; font-size: 16px; }
+    .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+    button { padding: 8px 12px; border-radius:6px; border:1px solid #bbb; background:#f7f7f7; cursor:pointer; }
+    .out { font-family: monospace; font-size: 16px; padding: 10px; background: #fafafa; border-radius:6px; border:1px dashed #ddd; }
+    .small { font-size: 13px; color:#555; }
+    .banks { display:flex; gap:12px; flex-wrap:wrap; }
+    .banks label { display:flex; gap:6px; align-items:center; padding:6px 8px; border-radius:6px; border:1px solid transparent; }
+    .banks input[type="radio"]:checked + span { font-weight:600; }
+    .help { font-size:13px; color:#444; margin-top:6px; }
+  </style>
+</head>
+<body>
+  <h1>HR IBAN generator</h1>
+  <p class="small">Pravila: HR + dvoznamenkasti kontrolni broj + 7-znamenkasti vodeći broj banke (odaberi jedan od ponuđenih) + 10-znamenkasti račun (mora početi s <strong>31</strong>).</p>
+
+  <div class="card">
+    <div><strong>1) Odaberi vodeći broj kreditne institucije (HNB)</strong></div>
+    <div class="banks" style="margin-top:8px;">
+      <label><input type="radio" name="bank" value="2402006" checked><span>2402006</span> — Erste</label>
+      <label><input type="radio" name="bank" value="2484008"><span>2484008</span> — Raiffeisen</label>
+      <label><input type="radio" name="bank" value="2360000"><span>2360000</span> — Zagrebačka</label>
+    </div>
+    <div class="help">Ako želiš, možeš kliknuti "Generiraj slučajni račun" — račun će uvijek počinjati sa <strong>31</strong> i bit će ukupno 10 znamenki.</div>
+  </div>
+
+  <div class="card">
+    <div><strong>2) Broj transakcijskog računa (10 znamenki, mora početi s 31)</strong></div>
+    <label for="account">Unesi račun (10 znamenki) ili ostavi prazno pa klikni Generiraj:</label>
+    <input id="account" type="text" placeholder="npr. 3100001234" maxlength="10" inputmode="numeric" pattern="[0-9]*">
+    <div style="margin-top:8px;" class="row">
+      <button id="randomAccount">Generiraj slučajni račun</button>
+      <button id="calc">Izračunaj IBAN</button>
+      <button id="formatSpaces">Formatiraj s razmacima</button>
+      <button id="copyBtn">Kopiraj IBAN</button>
+    </div>
+    <div id="msg" class="small" style="margin-top:8px;color:#b00"></div>
+  </div>
+
+  <div class="card">
+    <div><strong>Rezultat</strong></div>
+    <div style="margin-top:8px;">
+      <div class="small">BBAN (AAAAAAA + BBBBBBBBBB):</div>
+      <div id="bban" class="out">-</div>
+      <div class="small" style="margin-top:10px;">IBAN (HRkk...):</div>
+      <div id="iban" class="out">-</div>
+      <div class="small help" id="explain"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div><strong>Brzo:</strong></div>
+    <div style="margin-top:8px;" class="row">
+      <button id="randomIbanBtn">Generiraj i kopiraj slučajni IBAN</button>
+    </div>
+    <div id="quickMsg" class="small" style="margin-top:8px;color:#060"></div>
+  </div>
+
+  <div class="small">Referenca / detalji polja: Erste IBAN kalkulator.</div>
+
+<script>
+  // Utility: compute remainder of very large number represented as string mod 97
+  function mod97(numberString) {
+    let carry = 0;
+    for (let i = 0; i < numberString.length; i++) {
+      const ch = numberString.charAt(i);
+      if (ch < '0' || ch > '9') continue;
+      carry = (carry * 10 + (ch.charCodeAt(0) - 48)) % 97;
+    }
+    return carry;
+  }
+
+  // Convert letters to numbers: A=10 ... Z=35
+  function lettersToDigits(s) {
+    let out = '';
+    for (let ch of s) {
+      if (ch >= 'A' && ch <= 'Z') {
+        out += String(ch.charCodeAt(0) - 55); // 'A' 65 -> 10
+      } else {
+        out += ch;
+      }
+    }
+    return out;
+  }
+
+  function computeIban(countryCode, bban) {
+    // countryCode like 'HR', bban is numeric string
+    const rearranged = bban + countryCode + '00';
+    const numeric = lettersToDigits(rearranged);
+    const remainder = mod97(numeric);
+    const check = 98 - remainder;
+    const checkStr = check < 10 ? '0' + check : '' + check;
+    return countryCode + checkStr + bban;
+  }
+
+  function getSelectedBank() {
+    const radios = document.querySelectorAll('input[name="bank"]');
+    for (const r of radios) if (r.checked) return r.value;
+    return '2402006';
+  }
+
+  function generateRandomAccount() {
+    // must be 10 digits and start with 31
+    const prefix = '31';
+    let rest = '';
+    for (let i = 0; i < 8; i++) rest += Math.floor(Math.random() * 10).toString();
+    return prefix + rest;
+  }
+
+  function formatWithSpaces(s) {
+    // groups of 4
+    return s.replace(/(.{4})/g, '$1 ').trim();
+  }
+
+  function pickRandomBank() {
+    const banks = ['2402006','2484008','2360000'];
+    return banks[Math.floor(Math.random() * banks.length)];
+  }
+
+  // UI handlers
+  document.getElementById('randomAccount').addEventListener('click', () => {
+    document.getElementById('account').value = generateRandomAccount();
+    document.getElementById('msg').textContent = '';
+  });
+
+  document.getElementById('formatSpaces').addEventListener('click', () => {
+    const ibanEl = document.getElementById('iban');
+    if (ibanEl.textContent && ibanEl.textContent !== '-') {
+      ibanEl.textContent = formatWithSpaces(ibanEl.textContent.replace(/\s+/g, ''));
+    }
+  });
+
+  document.getElementById('copyBtn').addEventListener('click', async () => {
+    const text = document.getElementById('iban').textContent.replace(/\s+/g, '');
+    if (!text || text === '-') {
+      document.getElementById('msg').textContent = 'Nema IBAN-a za kopirati.';
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      document.getElementById('msg').textContent = 'IBAN kopiran u međuspremnik.';
+      setTimeout(()=>document.getElementById('msg').textContent = '', 2500);
+    } catch (e) {
+      document.getElementById('msg').textContent = 'Kopiranje nije podržano u ovom pregledniku.';
+    }
+  });
+
+  document.getElementById('calc').addEventListener('click', () => {
+    const bank = getSelectedBank(); // 7 digits
+    let acc = (document.getElementById('account').value || '').replace(/\D/g, '');
+    const msgEl = document.getElementById('msg'); msgEl.textContent = '';
+
+    if (!acc) {
+      msgEl.textContent = 'Unesi račun ili klikni Generiraj slučajni račun.';
+      return;
+    }
+    if (acc.length !== 10) {
+      msgEl.textContent = 'Račun mora biti točno 10 znamenki.';
+      return;
+    }
+    if (!acc.startsWith('31')) {
+      msgEl.textContent = 'Račun mora počinjati sa "31".';
+      return;
+    }
+
+    const bban = bank + acc; // AAAAAAA + BBBBBBBBBB
+    const iban = computeIban('HR', bban);
+
+    document.getElementById('bban').textContent = bban;
+    document.getElementById('iban').textContent = iban;
+    document.getElementById('explain').textContent =
+      `Složeno: HR + kontrola(${iban.slice(2,4)}) + BBAN. (BBAN = vodeći broj banke ${bank} + račun ${acc})`;
+  });
+
+  // NEW: generate random IBAN with random bank, copy to clipboard
+  document.getElementById('randomIbanBtn').addEventListener('click', async () => {
+    const bank = pickRandomBank();
+    const account = generateRandomAccount();
+    const bban = bank + account;
+    const iban = computeIban('HR', bban);
+    document.getElementById('bban').textContent = bban;
+    document.getElementById('iban').textContent = iban;
+    document.getElementById('explain').textContent = `Generirano s bankom ${bank} i računom ${account}.`;
+
+    // Try copy to clipboard
+    const quickMsg = document.getElementById('quickMsg'); quickMsg.textContent = '';
+    try {
+      await navigator.clipboard.writeText(iban);
+      quickMsg.style.color = '#060';
+      quickMsg.textContent = 'Gotovo — IBAN generiran i kopiran u međuspremnik.';
+    } catch (e) {
+      quickMsg.style.color = '#b00';
+      quickMsg.textContent = 'IBAN generiran, ali kopiranje nije podržano u ovom pregledniku.';
+    }
+
+    // also update the account input and clear any prior message
+    document.getElementById('account').value = account;
+    document.getElementById('msg').textContent = '';
+
+    setTimeout(() => { quickMsg.textContent = ''; }, 3500);
+  });
+
+  // optional: calculate when pressing Enter inside account input
+  document.getElementById('account').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      document.getElementById('calc').click();
+    }
+  });
+</script>
+</body>
+</html>
